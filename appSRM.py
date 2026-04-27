@@ -67,7 +67,6 @@ SITES = [
 logo_filename = "logo dufix.png"
 logo_full_path = get_path(logo_filename)
 
-# Affichage du logo tout en haut de la sidebar
 if os.path.exists(logo_full_path):
     st.sidebar.image(logo_full_path, use_container_width=True)
 else:
@@ -120,27 +119,74 @@ with tab1:
 # --- MODULE 2 : CONTROL TOWER ---
 with tab2:
     st.title("Flux Mondiaux et Arbitrage SRM")
-    c_slider, c_impact = st.columns([2, 1])
     
-    with c_slider:
-        vol_terumo = st.slider("Allocation vers le Japon (Maritime)", 0, 100, 80 if not st.session_state.crise_active else 0)
-        vol_bd = 100 - vol_terumo
+    col_controls, col_kpis = st.columns([1, 2])
     
-    with c_impact:
-        impact_dyn = (vol_terumo * 0.5 + vol_bd * 3.5)
-        st.metric("Impact Carbone du Sourcing", f"{impact_dyn:.1f} kg CO2", "Fret Aérien Élevé" if vol_bd > 50 else "Optimisé", delta_color="inverse")
+    with col_controls:
+        with st.container(border=True):
+            st.markdown("### Paramètres de Sourcing")
+            vol_terumo = st.slider("Allocation Japon (Maritime)", 0, 100, 80 if not st.session_state.crise_active else 0, key="slider_japon")
+            vol_bd = 100 - vol_terumo
+            st.caption(f"Répartition : Japon {vol_terumo}% | USA {vol_bd}%")
+            
+            st.markdown("---")
+            st.markdown("#### Alertes Externes")
+            blocage_canal = st.checkbox("Simuler Congestion Portuaire (Japon)")
+            if blocage_canal:
+                st.warning("Retard de +15 jours sur la route maritime")
+                delai_japon = 60
+            else:
+                delai_japon = 45
 
+    with col_kpis:
+        with st.container(border=True):
+            st.markdown("### Impacts de la décision")
+            
+            # Calculs financiers et logistiques
+            impact_dyn = (vol_terumo * 0.5 + vol_bd * 3.5)
+            cout_total = (vol_terumo * 1.2) + (vol_bd * 8.5) 
+            delai_moyen = (vol_terumo * delai_japon + vol_bd * 5) / 100
+            
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Impact Carbone", f"{impact_dyn:.1f} kg", "Hausse CO2" if vol_bd > 50 else "Optimisé", delta_color="inverse")
+            m2.metric("Coût d'Approvisionnement", f"{cout_total:.1f} k€", f"+ {cout_total - 120:.1f} k€" if vol_bd > 20 else "Budget Respecté", delta_color="inverse")
+            m3.metric("Délai de Livraison Moyen", f"{delai_moyen:.1f} j", f"{delai_moyen - 45:.1f} j vs standard", delta_color="normal" if delai_moyen < 45 else "inverse")
+            
+            # Graphique d'arbitrage (Score relatif)
+            df_tradeoff = pd.DataFrame({
+                "Indicateur": ["CO2", "Coûts", "Délais"],
+                "Score (100 = Max)": [
+                    (impact_dyn / 350) * 100, 
+                    (cout_total / 850) * 100, 
+                    (delai_moyen / 60) * 100
+                ]
+            })
+            st.bar_chart(df_tradeoff.set_index("Indicateur"), color="#3b82f6")
+
+    # --- CARTE PYDECK (STYLE STANDARD) ---
     arcs = []
     if vol_terumo > 0:
-        arcs.append({"src": [139.65, 35.68], "tgt": HUB["coords"], "color": [16, 185, 129], "width": max(2, int(vol_terumo / 5))})
+        arcs.append({
+            "src": [139.65, 35.68], "tgt": HUB["coords"], 
+            "color": [16, 185, 129, 180] if not blocage_canal else [245, 158, 11, 180], 
+            "width": max(2, int(vol_terumo / 5))
+        })
     if vol_bd > 0:
-        arcs.append({"src": [-74.00, 40.71], "tgt": HUB["coords"], "color": [239, 68, 68], "width": max(2, int(vol_bd / 5))})
+        arcs.append({
+            "src": [-74.00, 40.71], "tgt": HUB["coords"], 
+            "color": [239, 68, 68, 180], 
+            "width": max(2, int(vol_bd / 5))
+        })
     for s in SITES:
-        arcs.append({"src": HUB["coords"], "tgt": s["coords"], "color": [59, 130, 246], "width": 4})
+        arcs.append({
+            "src": HUB["coords"], "tgt": s["coords"], 
+            "color": [59, 130, 246, 200], 
+            "width": 4
+        })
 
     st.pydeck_chart(pdk.Deck(
         map_style=None, 
-        initial_view_state=pdk.ViewState(latitude=35, longitude=10, zoom=1.5, pitch=40),
+        initial_view_state=pdk.ViewState(latitude=35, longitude=10, zoom=1.5, pitch=30),
         layers=[pdk.Layer("ArcLayer", data=arcs, get_source_position="src", get_target_position="tgt", get_source_color="color", get_target_color="color", get_width="width")]
     ))
 
